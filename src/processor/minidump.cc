@@ -3719,8 +3719,13 @@ void MinidumpException::Print() {
          exception_.exception_record.exception_address);
   printf("  exception_record.number_parameters         = %d\n",
          exception_.exception_record.number_parameters);
+  // number_parameters is attacker-controlled and may exceed the fixed size of
+  // exception_information; clamp it before indexing the array.
+  const uint32_t parameter_count =
+      std::min(exception_.exception_record.number_parameters,
+               static_cast<uint32_t>(MD_EXCEPTION_MAXIMUM_PARAMETERS));
   for (unsigned int parameterIndex = 0;
-       parameterIndex < exception_.exception_record.number_parameters;
+       parameterIndex < parameter_count;
        ++parameterIndex) {
     printf("  exception_record.exception_information[%2d] = 0x%" PRIx64 "\n",
            parameterIndex,
