@@ -524,11 +524,17 @@ void CompilationUnit::ProcessFormStringIndex(
     uint64_t str_index) {
   const size_t kStringOffsetsTableHeaderSize =
       header_.version >= 5 ? (reader_->OffsetSize() == 8 ? 16 : 8) : 0;
-  const uint8_t* str_offsets_table_after_header = str_offsets_base_ ?
-      str_offsets_buffer_ + str_offsets_base_ :
-      str_offsets_buffer_ + kStringOffsetsTableHeaderSize;
+  const uint64_t table_base = str_offsets_base_ ?
+      str_offsets_base_ : kStringOffsetsTableHeaderSize;
+  const size_t entry_size = reader_->OffsetSize();
+  // str_index comes from .debug_info; reject an out-of-range value before
+  // indexing .debug_str_offsets so it cannot read past the section.
+  if (table_base > str_offsets_buffer_length_ ||
+      str_index >= (str_offsets_buffer_length_ - table_base) / entry_size) {
+    return;
+  }
   const uint8_t* offset_ptr =
-      str_offsets_table_after_header + str_index * reader_->OffsetSize();
+      str_offsets_buffer_ + table_base + str_index * entry_size;
 
   const uint64_t offset = reader_->ReadOffset(offset_ptr);
   if (offset >= string_buffer_length_) {
@@ -1405,6 +1411,10 @@ void LineInfo::ReadTypesAndForms(const uint8_t** lineptr,
                                  uint32_t* format_count) {
   size_t len;
 
+  // The caller uses *format_count as a loop bound over the fixed-size
+  // content_types/content_forms arrays; initialize it so an out-of-range count
+  // does not leave it uninitialized on the early return below.
+  *format_count = 0;
   uint32_t count = reader_->ReadUnsignedLEB128(*lineptr, &len);
   *lineptr += len;
   if (count < 1 || count > max_types) {
@@ -1683,7 +1693,8 @@ void LineInfo::ReadHeader() {
           dirname = ReadStringForm(content_forms[col], &lineptr);
         }
       }
-      handler_->DefineDir(dirname, row);
+      // dirname stays null when the entry has no DW_LNCT_path column.
+      handler_->DefineDir(dirname ? dirname : "", row);
     }
 
     // Read the DWARF-5 filename table.
