@@ -150,9 +150,19 @@ bool ELFSymbolsToModule(const uint8_t* symtab_section,
                         size_t value_size,
                         Module* module) {
   ByteBuffer symbols(symtab_section, symtab_size);
-  // Ensure that the string section is null-terminated.
+  // Ensure that the string section is non-empty and null-terminated. Both the
+  // size and the contents come from attacker-controlled section headers: an
+  // empty section would make string_section[string_size - 1] read out of
+  // bounds, and a section with no terminator would make memrchr() return null
+  // and produce a bogus (huge) string_size.
+  if (string_size == 0) {
+    return true;
+  }
   if (string_section[string_size - 1] != '\0') {
     const void* null_terminator = memrchr(string_section, '\0', string_size);
+    if (!null_terminator) {
+      return true;
+    }
     string_size = reinterpret_cast<const uint8_t*>(null_terminator)
       - string_section;
   }
